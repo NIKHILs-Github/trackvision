@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLO Web Detector</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-image: url('static/train.jpeg');
+            background-repeat: no-repeat;
+            background-size: cover;
+            background-color: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            padding: 10px;
+            min-height: 100vh;
+        }
+        h1 {
+            color: #e0e0e0;
+            font-size: 70px;
+            text-shadow: 0 0 10px rgba(255, 0, 0, 0.8);
+            margin-bottom: 20px;
+            text-align: center;
+            width: 100%;
+        }
+        .content-wrapper {
+            width: 100%;
+            max-width: 1200px;
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+        }
+        .container {
+            flex: 1;
+            background-color: #1e1e1e;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            border: 1px solid #333;
+            max-width: 400px;
+        }
+        .container2 {
+            flex: 1;
+            background-color: rgba(30, 30, 30, 0.7);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            border: 1px solid rgba(51, 51, 51, 0.7);
+        }
+        #video-feed {
+            border: 3px solid #333;
+            border-radius: 8px;
+            max-width: 450px;
+            width: 100%;
+            height: auto;
+            margin-top: 0;
+            box-shadow: 0 0 20px rgba(0, 191, 255, 0.2);
+            object-fit: contain;
+        }
+        .controls {
+            margin-top: 25px;
+        }
+        button {
+            background-color: #2c2c2c;
+            border: 1px solid #555;
+            color: #00bfff;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            font-weight: bold;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: background 0.4s ease, transform 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4);
+        }
+        button:hover {
+            background: linear-gradient(45deg, #00c6ff, #0072ff);
+            color: white;
+            transform: translateY(-3px);
+            border-color: #0072ff;
+            box-shadow: 0 6px 12px rgba(0, 114, 255, 0.5);
+        }
+        #stop-button {
+            color: #ff6347;
+        }
+        #stop-button:hover {
+            background: linear-gradient(45deg, #ff416c, #ff4b2b);
+            color: white;
+            border-color: #ff4b2b;
+            box-shadow: 0 6px 12px rgba(255, 75, 43, 0.5);
+        }
+        #detection-list {
+            list-style-type: none;
+            padding: 0;
+            text-align: left;
+            margin-top: 20px;
+            color: #ffc107;
+        }
+        #detection-list li {
+            padding: 8px;
+            border-bottom: 1px solid rgba(224, 224, 224, 0.2);
+            font-size: 1.1em;
+        }
+        #detection-list li:last-child {
+            border-bottom: none;
+        }
+        #status-indicator {
+            padding: 10px;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: background-color 0.5s, color 0.5s;
+        }
+        .status-connected {
+            background-color: #28a745;
+            color: white;
+        }
+        .status-disconnected {
+            background-color: #dc3545;
+            color: white;
+        }
+        #lora-data-display {
+            margin-top: 15px;
+            padding: 10px;
+            background-color: rgba(0,0,0,0.2);
+            border-radius: 5px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.1em;
+            color: #90ee90;
+            min-height: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>TrackVision</h1>
+    <a href="{{ url_for('logout') }}" style="color: #ff6347; text-decoration: none; position: absolute; top: 20px; right: 30px; font-weight: bold;">Logout</a>
+    
+    <div class="content-wrapper fade-in">
+        <div class="container">
+            <img id="video-feed" src="{{ url_for('static', filename='tV.png') }}" alt="YOLO Detector is not streaming. Click Start Stream.">
+            <div class="controls">
+                <button id="start-button" onclick="startStream()">Start Stream</button>
+                <button id="stop-button" onclick="stopStream()">Stop Stream</button>
+            </div>
+        </div>
+        
+        <div class="container2">
+            <h3>Live Data</h3>
+            <div id="status-indicator" class="status-disconnected">
+                Awaiting server connection...
+            </div>
+            
+            <p id="lora-data-display">Hardware readings will appear here.</p>
+            
+            <ul id="detection-list">
+            </ul>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const videoFeed = document.getElementById('video-feed');
+        const detectionList = document.getElementById('detection-list');
+        const statusIndicator = document.getElementById('status-indicator');
+        const loraDataDisplay = document.getElementById('lora-data-display');
+
+        socket.on('connect', () => {
+            console.log('Connected to server via Socket.IO');
+        });
+
+        socket.on('hardware_status', (msg) => {
+            statusIndicator.textContent = msg.status;
+            if (msg.status === 'Connected') {
+                statusIndicator.className = 'status-connected';
+            } else {
+                statusIndicator.className = 'status-disconnected';
+            }
+            loraDataDisplay.textContent = msg.data;
+        });
+
+        socket.on('video_frame', (data) => {
+            const blob = new Blob([data], { type: 'image/jpeg' });
+            const url = URL.createObjectURL(blob);
+            videoFeed.src = url;
+            
+            if (!videoFeed.src.includes('tV.png') && videoFeed.src !== url) {
+                URL.revokeObjectURL(videoFeed.src);
+            }
+        });
+        
+        // --- THIS BLOCK WAS MISSING ---
+        socket.on('detection_data', (detections) => {
+            detectionList.innerHTML = ''; 
+
+            if (detections && detections.length > 0) {
+                detections.forEach(detection => {
+                    const listItem = document.createElement('li');
+                    listItem.textContent = `⚠️ ${detection.class_name}: ${detection.confidence.toFixed(2)}`;
+                    detectionList.appendChild(listItem);
+                });
+            }
+        });
+        // --- END OF MISSING BLOCK ---
+
+        function startStream() {
+            console.log('Sending start_stream signal...');
+            socket.emit('start_stream');
+        }
+
+        function stopStream() {
+            console.log('Sending stop_stream signal...');
+            socket.emit('stop_stream');
+            videoFeed.src = "{{ url_for('static', filename='tV.png') }}";
+            detectionList.innerHTML = '';
+            loraDataDisplay.textContent = 'Hardware readings will appear here.';
+            statusIndicator.className = 'status-disconnected';
+            statusIndicator.textContent = 'Stream stopped.';
+        }
+    </script>
+</body>
+</html>
